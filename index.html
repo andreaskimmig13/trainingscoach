@@ -109,7 +109,7 @@ const MODES={
 };
 const MODELS=[['claude-sonnet-5-5','Sonnet 5.5 (empfohlen)'],['claude-haiku-5-5','Haiku 5.5 (günstig)'],['claude-opus-5-5','Opus 5.5 (am stärksten)']];
 
-function defaultSettings(){return {apiKey:'',model:'claude-sonnet-5-5',warmup:8,warmupText:'Rad oder Crosstrainer, locker steigernd',step:5,cooldown:true,coolRounds:2,coolHold:30,coolOff:[],backup:{code:'',last:'',err:''}};}
+function defaultSettings(){return {apiKey:'',model:'claude-sonnet-5-5',warmup:8,warmupText:'Rad oder Crosstrainer, locker steigernd',step:5,cooldown:true,coolRounds:2,coolHold:30,coolOff:[],focus:'',backup:{code:'',last:'',err:''}};}
 /* Cool-down Nacken & Schultern – geführt, ohne Geräte, auf einer Bank oder einem Sitz */
 const COOL=[
  {n:'Schultern kreisen',sec:30,t:'Aufrecht hinsetzen, Arme hängen locker. Schultern langsam und groß nach hinten kreisen: hoch, zurück, tief nach unten. Beim Runtersinken ausatmen.'},
@@ -263,6 +263,12 @@ function stepsSec(plan,steps){let t=0;steps.forEach((s,k)=>{if(s.t==='cool'){t+=
 function blockSec(b){let t=0;if(b.warmupSet)t+=55+60;for(let r=0;r<b.rounds;r++)b.items.forEach((it,ii)=>{t+=setSec(it.reps)+(ii<b.items.length-1?(b.restIn||0):b.rest);});return t;}
 function planSec(p){return p.warmup.min*60+stepsSec(p,buildSteps(p).filter(s=>s.t!=='warm'));}
 const prioOf=e=>e.prio*10-(e.knee?1:0);
+/* Trainings-Schwerpunkt (Einstellungen): Geräte des Bereichs rücken eine Prioritätsstufe nach vorn, große Übungen dort +1 Satz, gekürzt wird zuerst außerhalb */
+const FOCUS={'':'Kein Schwerpunkt',oben:'Oberkörper',beine:'Beine & Knie',rumpf:'Rumpf'};
+const focusKey=()=>FOCUS[S.settings.focus]?S.settings.focus:'';
+function inFocus(e){const f=focusKey();return f==='oben'?(e.cat==='druecken'||e.cat==='ziehen'):f==='beine'?e.cat==='beine':f==='rumpf'?e.cat==='rumpf':false;}
+const fPrio=e=>prioOf(e)-(inFocus(e)?10:0);
+function focusSingle(e){const b=single(e);if(inFocus(e)&&(e.type==='mehr'||focusKey()==='rumpf'))b.rounds=Math.min(b.rounds+1,5);return b;}
 const catOf=b=>XX(b.items[0].exId).cat;
 const isCompound=b=>XX(b.items[0].exId).type==='mehr';
 function groupsOf(list){const m=new Map();list.forEach(e=>{const k=gkey(e);if(!m.has(k))m.set(k,[]);m.get(k).push(e);});return [...m.values()];}
@@ -290,20 +296,20 @@ function rulePlan(mode,minutes){
       const o=p.g.filter(x=>x!==p.e);const n=o[Math.floor(Math.random()*o.length)];
       notes.push(`${n.name}${n.nr?' ('+n.nr+')':''} statt ${p.e.name}`);swapped.add(p.e.id);slot.set(n.id,p.e.order);p.e=n;});
   }
-  const gPrio=p=>Math.min(...p.g.map(prioOf));
+  const gPrio=p=>Math.min(...p.g.map(fPrio));
   picks.sort((a,b)=>gPrio(a)-gPrio(b));
   const budget=(minutes-S.settings.warmup)*60-(S.settings.cooldown?coolSec():0);
   let blocks=[],used=0;const usedIds=new Set();
-  for(const p of picks){const b=single(p.e),s=blockSec(b),must=Math.min(...p.g.map(x=>x.prio))===1;
+  for(const p of picks){const b=focusSingle(p.e),s=blockSec(b),must=Math.min(...p.g.map(x=>x.prio))===1;
     if(used+s<=budget||must){blocks.push(b);used+=s;usedIds.add(p.e.id);}}
-  for(const e of act.filter(e=>!usedIds.has(e.id)&&!swapped.has(e.id)).sort((a,b)=>prioOf(a)-prioOf(b))){
-    const b=single(e),s=blockSec(b);if(used+s<=budget){blocks.push(b);used+=s;usedIds.add(e.id);}}
+  for(const e of act.filter(e=>!usedIds.has(e.id)&&!swapped.has(e.id)).sort((a,b)=>fPrio(a)-fPrio(b))){
+    const b=focusSingle(e),s=blockSec(b);if(used+s<=budget){blocks.push(b);used+=s;usedIds.add(e.id);}}
   /* Zu wenig Zeit für alle Pflichtübungen? Trainer kürzt Sätze statt Übungen: erst Rumpf, dann Isolation, dann große Übungen (min. 2 Sätze) */
-  if(used>budget){const short=[];const rank=b=>{const x=XX(b.items[0].exId);return (x.nr||'').trim()==='3040'?3:x.cat==='rumpf'?0:x.type==='iso'?1:2;};
-    for(const lvl of [0,1,2,3]){for(const b of blocks.filter(b=>rank(b)===lvl&&b.rounds>2)){if(used<=budget)break;const before=blockSec(b);b.rounds--;used-=before-blockSec(b);short.push(XX(b.items[0].exId).name);}if(used<=budget)break;}
+  if(used>budget){const short=[];const rank=b=>{const x=XX(b.items[0].exId);return ((x.nr||'').trim()==='3040'?3:x.cat==='rumpf'?0:x.type==='iso'?1:2)+(inFocus(x)?4:0);};
+    for(const lvl of [0,1,2,3,4,5,6,7]){for(let pass=0;pass<(lvl>=4?3:1);pass++)for(const b of blocks.filter(b=>rank(b)===lvl&&b.rounds>2)){if(used<=budget)break;const before=blockSec(b);b.rounds--;used-=before-blockSec(b);if(!short.includes(XX(b.items[0].exId).name))short.push(XX(b.items[0].exId).name);}if(used<=budget)break;}
     if(short.length)notes.push(`Für ${minutes} min: ${short.join(', ')} mit je 2 Sätzen`);}
   if(mode==='variation'){
-    shuffle(blocks.filter(b=>!painful(XX(b.items[0].exId).note))).slice(0,2).forEach(b=>{
+    shuffle(blocks.filter(b=>!painful(XX(b.items[0].exId).note)&&!inFocus(XX(b.items[0].exId)))).slice(0,2).forEach(b=>{
       const e=XX(b.items[0].exId),it=b.items[0];
       if(e.knee||e.cat==='rumpf'||Math.random()<.5){b.rounds=2;const from=repStr(e);it.reps=e.knee?'20':'15';it.weight=equivW(e.weight,from,it.reps,e);b.rest=Math.max(30,restFor(e)-15);it.hint='Mehr Wiederholungen, gleiche Anstrengung';notes.push(`${e.name}: 2×${it.reps}`);}
       else{b.rounds=4;const from=repStr(e);it.reps='8';it.weight=equivW(e.weight,from,'8',e);b.rest=restFor(e)+15;it.hint='Weniger Wiederholungen, gleiche Anstrengung – saubere Technik';notes.push(`${e.name}: 4×8`);}
@@ -314,6 +320,7 @@ function rulePlan(mode,minutes){
   if(mode==='frei')blocks=freestyle(blocks,notes);
   blocks=gentleStart(blocks);
   blocks.forEach(b=>{if(b.kind==='single'&&catOf(b)==='beine'&&isCompound(b))b.warmupSet=true;});
+  if(focusKey())notes.unshift('Schwerpunkt '+FOCUS[focusKey()]);
   return {title:MODES[mode].t,comment:notes.join(' · '),warmup:{min:S.settings.warmup,text:S.settings.warmupText},blocks};
 }
 
@@ -403,7 +410,7 @@ function validatePlan(p){
   return {title:String(p.title||''),comment:String(p.comment||''),warmup:{min:clamp(parseInt(p.warmup&&p.warmup.min)||S.settings.warmup,0,30),text:String((p.warmup&&p.warmup.text)||S.settings.warmupText)},blocks};
 }
 async function aiPlan(mode,minutes){
-  const user=`Modus: ${MODES[mode].t}\nAufgabe: ${MODE_AI[mode]}\nVerfügbare Zeit inkl. Aufwärmen${S.settings.cooldown?' und '+Math.round(coolSec()/60)+' min Cool-down (Nacken/Brust-Dehnung, plant die App selbst ans Ende)':''}: ${minutes} min. Standard-Aufwärmen: ${S.settings.warmup} min (${S.settings.warmupText}).\nÜbergib den Plan mit dem Werkzeug plan_speichern.\n\nDaten:\n${JSON.stringify(trainerContext())}`;
+  const user=`Modus: ${MODES[mode].t}\nAufgabe: ${MODE_AI[mode]}\nVerfügbare Zeit inkl. Aufwärmen${S.settings.cooldown?' und '+Math.round(coolSec()/60)+' min Cool-down (Nacken/Brust-Dehnung, plant die App selbst ans Ende)':''}: ${minutes} min. Standard-Aufwärmen: ${S.settings.warmup} min (${S.settings.warmupText}).${focusKey()?'\nSchwerpunkt: '+FOCUS[focusKey()]+'. Plane Geräte dieses Bereichs bevorzugt ein, gib den großen Übungen dort einen Satz mehr und kürze bei Zeitmangel zuerst außerhalb des Bereichs. Die festen Regeln (Knie-Übungen, Zugübungen für den Nacken) gelten weiter.':''}\nÜbergib den Plan mit dem Werkzeug plan_speichern.\n\nDaten:\n${JSON.stringify(trainerContext())}`;
   return validatePlan(await askAITool(TRAINER_SYS,user,'plan_speichern',PLAN_TOOL_SCHEMA,4000));
 }
 
@@ -446,6 +453,7 @@ function vHome(){
   else if(S.draft)h+=`<div class="card"><div class="row between"><div><b>Letzter Plan</b><div class="muted small">${esc(S.draft.title||MODES[S.draft.mode].t)} · ${S.draft.blocks.length} Stationen</div></div><button class="btn sm" onclick="go('plan')">Öffnen</button></div></div>`;
   h+=`<h2>Wie viel Zeit hast du?</h2><div class="chips">${[45,50,60,70,80,90].map(m=>`<button class="chip ${ui.minutes===m?'on':''}" onclick="ui.minutes=${m};render()">${m} min</button>`).join('')}</div><h2>Modus</h2>`;
   h+=Object.entries(MODES).map(([k,m])=>{const ai=k!=='standard'&&hasKey;return `<button class="mode ${ui.mode===k?'on':''}" onclick="ui.mode='${k}';render()"><div class="row between"><b>${m.t}</b><span class="tag ${ai?'ai':''}">${ai?'KI-Trainer':'Regel-Trainer'}</span></div><div class="muted small">${m.d}</div></button>`;}).join('');
+  if(focusKey())h+=`<p class="small muted" style="margin:14px 0 0">Schwerpunkt: <b>${FOCUS[focusKey()]}</b> · ändern unter <a href="#" onclick="go('settings');return false">Einstellungen</a></p>`;
   h+=`<button class="btn primary big" style="margin-top:14px" onclick="makePlan()" ${ui.busy?'disabled':''}>${ui.busy?'Trainer plant …':'Plan erstellen'}</button>`;
   const last=S.sessions[0];
   if(last){const days=Math.round((Date.now()-new Date(last.date))/864e5);h+=`<p class="muted small center" style="margin-top:16px">Letztes Training: ${fmtDate(last.date)} (${days===0?'heute':days===1?'gestern':'vor '+days+' Tagen'}) · ${esc(MODES[last.mode]?MODES[last.mode].t:last.mode)}</p>`;}
@@ -1155,6 +1163,9 @@ function vSettings(){
   <label class="f">Modell</label><select id="s_model">${MODELS.map(([v,t])=>`<option value="${v}" ${v===st.model?'selected':''}>${t}</option>`).join('')}</select>
   <div class="row" style="margin-top:12px"><button class="btn primary grow" onclick="saveSettings()">Speichern</button><button class="btn" onclick="testKey()">Testen</button></div>
   <p class="small muted">Der Schlüssel bleibt nur auf diesem Gerät. Ohne Schlüssel plant der eingebaute Regel-Trainer.</p></div>
+  <h2>Trainings-Schwerpunkt</h2><div class="card"><select id="s_focus">${Object.entries(FOCUS).map(([v,t])=>`<option value="${v}" ${v===focusKey()?'selected':''}>${t}</option>`).join('')}</select>
+  <p class="small muted">Gilt für jedes Training, bis du ihn änderst: Geräte des Bereichs kommen bevorzugt in den Plan, große Übungen dort mit 1 Satz mehr, gekürzt wird zuerst woanders. Knie- und Nackenregeln bleiben.</p>
+  <button class="btn primary big" onclick="saveSettings()">Speichern</button></div>
   <h2>Aufwärmen & Gewichte</h2><div class="card"><div class="grid2"><div><label class="f" style="margin-top:0">Aufwärmen (min)</label><input id="s_wu" type="number" min="0" max="30" value="${st.warmup}"></div><div><label class="f" style="margin-top:0">Gewichtsschritt (kg)</label><input id="s_step" type="number" step="0.5" min="0.5" value="${st.step}"></div></div>
   <label class="f">Aufwärmen – was?</label><input id="s_wut" value="${esc(st.warmupText)}">
   <button class="btn primary big" style="margin-top:12px" onclick="saveSettings()">Speichern</button></div>
@@ -1181,7 +1192,7 @@ function vSettings(){
 }
 function saveSettings(){
   const g=id=>document.getElementById(id),st=S.settings;
-  if(g('s_key'))st.apiKey=g('s_key').value.trim();if(g('s_model'))st.model=g('s_model').value;
+  if(g('s_key'))st.apiKey=g('s_key').value.trim();if(g('s_focus'))st.focus=g('s_focus').value;if(g('s_model'))st.model=g('s_model').value;
   st.warmup=clamp(parseInt(g('s_wu').value)||0,0,30);st.step=parseFloat(String(g('s_step').value).replace(',','.'))||2.5;st.warmupText=g('s_wut').value.trim()||defaultSettings().warmupText;if(g('s_cool'))st.cooldown=g('s_cool').checked;if(g('s_cr'))st.coolRounds=clamp(parseInt(g('s_cr').value)||1,1,4);if(g('s_ch'))st.coolHold=clamp(parseInt(g('s_ch').value)||30,15,90);
   {const cb=[...document.querySelectorAll('.s_cn')];if(cb.length){st.coolOff=cb.filter(x=>!x.checked).map(x=>x.dataset.n);if(st.coolOff.length===COOL_NAMES.length){st.coolOff=[];st.cooldown=false;}}}
   save();toast('Gespeichert');render();
