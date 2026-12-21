@@ -252,7 +252,8 @@ function toast(m){const t=document.getElementById('toast');t.textContent=m;t.cla
 function stepper(val,minus,plus,cls='',valClick=''){return `<div class="stepper ${cls}"><button onclick="event.stopPropagation();${minus}">−</button><span class="val" ${valClick?`onclick="event.stopPropagation();${valClick}"`:''}>${val}</span><button onclick="event.stopPropagation();${plus}">+</button></div>`;}
 
 /* ================= Regel-Trainer ================= */
-function restFor(e){if(e.rest)return e.rest;if(e.cat==='rumpf')return 45;if(e.type==='iso')return 60;if(e.knee&&+e.reps>=15)return 75;return (+e.reps<=8)?120:90;}
+/* Pausen-Richtwerte: über 90 s bringt für Muskelaufbau nichts mehr; große Übungen nicht unter 90 s, Isolation/Knie (hohe Wdh.)/Rumpf kürzer */
+function restFor(e){if(e.rest)return e.rest;if(e.cat==='rumpf')return 30;if(e.type==='iso')return 45;if(e.knee&&+e.reps>=15)return 60;return 90;}
 function single(e){return {kind:'single',warmupSet:e.cat==='beine'&&e.type==='mehr',rounds:e.sets,rest:restFor(e),restIn:0,items:[{exId:e.id,reps:repStr(e),weight:e.weight,hint:''}]};}
 /* Zeitschätzung – dieselbe Formel für Planung und Live-Anzeige:
    Satzdauer ≈ 10 s Einstellen + 3 s pro Wdh.; nach jedem Satz die Pause (die letzte Pause einer Station = Gerätewechsel) */
@@ -304,7 +305,7 @@ function rulePlan(mode,minutes){
   if(mode==='variation'){
     shuffle(blocks.filter(b=>!painful(XX(b.items[0].exId).note))).slice(0,2).forEach(b=>{
       const e=XX(b.items[0].exId),it=b.items[0];
-      if(e.knee||e.cat==='rumpf'||Math.random()<.5){b.rounds=2;const from=repStr(e);it.reps=e.knee?'20':'15';it.weight=equivW(e.weight,from,it.reps,e);b.rest=Math.max(45,restFor(e)-15);it.hint='Mehr Wiederholungen, gleiche Anstrengung';notes.push(`${e.name}: 2×${it.reps}`);}
+      if(e.knee||e.cat==='rumpf'||Math.random()<.5){b.rounds=2;const from=repStr(e);it.reps=e.knee?'20':'15';it.weight=equivW(e.weight,from,it.reps,e);b.rest=Math.max(30,restFor(e)-15);it.hint='Mehr Wiederholungen, gleiche Anstrengung';notes.push(`${e.name}: 2×${it.reps}`);}
       else{b.rounds=4;const from=repStr(e);it.reps='8';it.weight=equivW(e.weight,from,'8',e);b.rest=restFor(e)+15;it.hint='Weniger Wiederholungen, gleiche Anstrengung – saubere Technik';notes.push(`${e.name}: 4×8`);}
     });
   }
@@ -317,7 +318,7 @@ function rulePlan(mode,minutes){
 }
 
 function freestyle(bl,notes){
-  const ss=(a,b)=>({kind:'superset',rounds:Math.max(a.rounds,b.rounds),restIn:20,rest:90,items:[a.items[0],b.items[0]]});
+  const ss=(a,b)=>({kind:'superset',rounds:Math.max(a.rounds,b.rounds),restIn:20,rest:75,items:[a.items[0],b.items[0]]});
   const legsC=bl.filter(b=>catOf(b)==='beine'&&isCompound(b));
   const legsI=bl.filter(b=>catOf(b)==='beine'&&!isCompound(b));
   const push=bl.filter(b=>catOf(b)==='druecken'),pull=bl.filter(b=>catOf(b)==='ziehen');
@@ -330,7 +331,7 @@ function freestyle(bl,notes){
   upper.push(...pull,...push);
   const out=[];
   while(lower.length||upper.length){if(lower.length)out.push(lower.shift());if(upper.length)out.push(upper.shift());}
-  if(core.length>=2){out.push({kind:'zirkel',rounds:3,restIn:15,rest:75,items:core.map(b=>b.items[0])});notes.push('Rumpf als Zirkel am Ende');}
+  if(core.length>=2){out.push({kind:'zirkel',rounds:3,restIn:15,rest:60,items:core.map(b=>b.items[0])});notes.push('Rumpf als Zirkel am Ende');}
   else out.push(...core);
   notes.push('Supersätze: zwei Geräte direkt nacheinander, dann Pause');
   return out;
@@ -344,7 +345,7 @@ Feste Regeln:
 - Sanfter Einstieg: Nach dem Aufwärmen zuerst gelenkschonende Übungen (Hüfte, Beinbeuger, Oberkörper-Zug). Die Beinpresse (schwere Mehrgelenk-Beinübung) frühestens als 3. Station und mit warmupSet=true (ein leichter Aufwärmsatz vorweg).
 - Ober- und Unterkörper abwechseln, Rumpf am Ende. Orientiere dich an standard_reihenfolge (vom Trainer festgelegt) und begründe Abweichungen.
 - Basis sind die Trainer-Vorgaben (standard = Sätze x Wdh.-Bereich, doppelte Progression). reps darf ein Bereich wie "10–12" sein.
-- Pausen in Sekunden legst du passend zu Übung und Satzschema fest (rest = nach jedem Satz bzw. jeder Runde, restIn = zwischen Geräten innerhalb eines Supersatzes/Zirkels).
+- Pausen in Sekunden legst du passend zu Übung und Satzschema fest (rest = nach jedem Satz bzw. jeder Runde, restIn = zwischen Geräten innerhalb eines Supersatzes/Zirkels). Richtwerte: große Mehrgelenkübungen 90 s (über 90 s bringt für Muskelaufbau nichts mehr, unter 90 s sinkt die Leistung), Knie-Übungen mit 15–20 Wdh. 60 s, Isolationsgeräte 45 s, Rumpf 30 s, Supersatz 75 s und Zirkel 60 s nach jeder Runde. Pausen möglichst kurz halten, wenn nichts dagegen spricht.
 - Zeitbudget einhalten: Schätzung pro Satz 10 s + 3 s je Wiederholung, nach jedem Satz die Pause (die Pause nach dem letzten Satz einer Station ist der Gerätewechsel), Aufwärmsatz ca. 2 min, plus Aufwärmen.
 - Verwende ausschließlich Geräte-IDs aus der Liste.`;
 const MODE_AI={
