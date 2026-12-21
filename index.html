@@ -808,7 +808,7 @@ function overview(){
     const isCur=mode==='up'&&x.bi===cb;
     return `<div class="pick ${mode==='done'?'dim':''}" style="${isCur?'border-color:var(--accent)':''}"><div class="row between"><div class="grow">${mode==='done'?'✓ ':isCur?'▶ ':''}${names(x)}${kind(x)}</div><span class="small muted">${x.done}/${x.total}</span></div>
     <div class="small muted sets">${x.done?'Heute: '+logged(x):plan(x)}${x.done&&mode==='up'?' · noch '+x.rem+' Sätze':''}</div>
-    ${mode==='up'&&!isCur?`<div class="row" style="margin-top:8px"><button class="btn sm" onclick="doNow(${x.bi})">Jetzt machen (Gerät frei)</button></div>`:''}
+    ${mode==='up'?`<div class="row wrap" style="gap:8px;margin-top:8px">${isCur?'':`<button class="btn sm" onclick="doNow(${x.bi})">Jetzt machen (Gerät frei)</button>`}${x.b.items.map((it,ii)=>`<button class="btn sm" onclick="replaceUpcoming(${x.bi},${ii})">Ersetzen${x.b.items.length>1?' '+esc(XX(it.exId).name):''}</button>`).join('')}</div>`:''}
     ${mode==='skip'?`<div class="row" style="margin-top:8px"><button class="btn sm" onclick="redo(${x.bi})">Doch noch machen</button></div>`:''}</div>`;};
   let h=`<div class="row between"><h1 style="margin:0">Übersicht</h1><button class="btn sm" onclick="closeSheet()">Schließen</button></div>
   <p class="small muted">${doneL.length} erledigt · ${upL.length} offen · noch ≈ ${Math.max(1,Math.round(restSec/60))} min · läuft seit ${Math.round((Date.now()-a.startedAt)/60000)} min</p>`;
@@ -821,6 +821,11 @@ function overview(){
   if(skipL.length)h+=`<h2>Übersprungen</h2>`+skipL.map(x=>row(x,'skip')).join('');
   openSheet(h);
   const c=document.querySelector('#sheetBody .pick[style*=accent]');if(c&&doneL.length)c.scrollIntoView({block:'center'});
+}
+/* Übersicht: eine kommende Station gegen ein anderes Gerät tauschen (bereits gemachte Sätze bleiben gespeichert) */
+function replaceUpcoming(bi,ii){
+  const a=S.active,b=a.plan.blocks[bi],it=b.items[ii],old=XX(it.exId).name,inPlan=a.plan.blocks.flatMap(x=>x.items.map(y=>y.exId));
+  pickExercise('Ersetzen: '+old,similar(it.exId),id=>{const n=X(id);it.exId=id;it.weight=n.weight;it.reps=repStr(n);it.hint='';if(b.kind==='single')b.rest=restFor(n);ui.reps=null;save();render();overview();toast(n.name+' statt '+old);},inPlan);
 }
 function doNow(bi){
   const a=S.active,start=remStart(a),rem=a.steps.slice(start);
