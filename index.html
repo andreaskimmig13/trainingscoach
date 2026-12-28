@@ -228,7 +228,7 @@ function migrate(s){s.settings=Object.assign(defaultSettings(),s.settings||{});i
       note:'Startgewicht beim ersten Satz eintragen.',cue:r.cue,active:true,hist:[],order:42});}
   s.rx=5;return s;}
 function load(){try{const s=JSON.parse(localStorage.getItem(STORE));if(s&&Array.isArray(s.exercises))return migrate(s);}catch(e){}return migrate(seed());}
-let S=load();save();
+let S=load();storeQuiet(); // ohne Backup: beim Öffnen hat sich noch nichts geändert
 function save(){try{localStorage.setItem(STORE,JSON.stringify(S));}catch(e){toast('Speichern fehlgeschlagen');}try{scheduleBackup();}catch(_){}}
 const X=id=>S.exercises.find(e=>e.id===id);
 const XX=id=>X(id)||{id,name:'(gelöschtes Gerät)',nr:'',cat:'rumpf',type:'iso',group:'',sets:3,reps:10,weight:0,knee:false,prio:3,note:'',hist:[],order:999};
@@ -883,6 +883,7 @@ function finish(){
   if(entries.length)S.sessions.unshift(sess);
   S.summary={sid:sess.id,saved:!!entries.length,sugg,ai:null,applied:{}};
   S.active=null;releaseWake();save();ui.busy=false;go('summary');alarm();
+  if(entries.length){clearTimeout(bkTimer);runBackup(false);} // sofort sichern, falls die App gleich geschlossen wird
 }
 function vSummary(){
   const sm=S.summary;if(!sm){ui.view='home';return vHome();}
@@ -1123,7 +1124,8 @@ function parseCode(c){const parts=String(c||'').trim().split('#');const url=part
   if(!/^https:\/\/script\.google\.com\/macros\/s\/[^/?#]+\/exec$/.test(url)||key.length<20)return null;return {url,key};}
 function bkOn(){return !!parseCode(bkCfg().code);}
 function fmtDT(iso){return iso?new Date(iso).toLocaleString('de-DE',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'}):'';}
-function scheduleBackup(){if(!S||!bkOn()||S.active)return;clearTimeout(bkTimer);bkTimer=setTimeout(()=>runBackup(false),30000);}
+// „offen“ = es gibt Änderungen, die noch nicht gesichert sind (wird beim nächsten Öffnen nachgeholt)
+function scheduleBackup(){if(!S||!bkOn()||S.active)return;if(!bkCfg().offen){bkCfg().offen=true;storeQuiet();}clearTimeout(bkTimer);bkTimer=setTimeout(()=>runBackup(false),30000);}
 function backupCopy(){const c=JSON.parse(JSON.stringify(S));c.settings.apiKey='';c.settings.backup={code:'',last:'',err:''};c.active=null;return c;}
 async function bridge(body,code){
   const c=parseCode(code||bkCfg().code);if(!c)throw new Error('Der Backup-Code ist unvollständig');let r;
@@ -1135,11 +1137,11 @@ async function bridge(body,code){
 function storeQuiet(){try{localStorage.setItem(STORE,JSON.stringify(S));}catch(e){}}
 async function runBackup(manual){
   if(!bkOn()){if(manual)toast('Bitte zuerst den Backup-Code eintragen');return;}
-  if(bkBusy)return;
+  if(bkBusy){if(!manual)scheduleBackup();return;}
   if(!navigator.onLine){if(manual)toast('Du bist offline – das Backup läuft, sobald du wieder online bist');return;}
-  bkBusy=true;
+  bkBusy=true;bkCfg().offen=false;
   try{await bridge({action:'speichern',daten:JSON.stringify(backupCopy())});bkCfg().last=new Date().toISOString();bkCfg().err='';if(manual)toast('✓ Backup in Google Drive gespeichert');}
-  catch(e){bkCfg().err=e.message;if(manual)toast('✗ '+e.message);}
+  catch(e){bkCfg().err=e.message;bkCfg().offen=true;if(manual)toast('✗ '+e.message);}
   finally{bkBusy=false;storeQuiet();if(manual&&ui.view==='settings')render();}
 }
 async function saveBridge(){
@@ -1162,8 +1164,9 @@ async function restoreBridge(){
     storeQuiet();toast('✓ Wiederhergestellt: Stand vom '+fmtDT(j.zeit));ui.view='home';render();
   }catch(e){toast('✗ '+e.message);}
 }
-window.addEventListener('online',()=>{if(bkOn()&&bkCfg().err)scheduleBackup();});
-setTimeout(()=>{try{const b=bkCfg();if(bkOn()&&!S.active&&(!b.last||b.err||Date.now()-new Date(b.last)>864e5))runBackup(false);}catch(e){}},8000);
+window.addEventListener('online',()=>{if(bkOn()&&(bkCfg().err||bkCfg().offen))scheduleBackup();});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&S&&bkOn()&&!S.active&&bkCfg().offen)runBackup(false);});
+setTimeout(()=>{try{const b=bkCfg();if(bkOn()&&!S.active&&(!b.last||b.err||b.offen||Date.now()-new Date(b.last)>864e5))runBackup(false);}catch(e){}},8000);
 
 /* ================= Einstellungen ================= */
 function vSettings(){
